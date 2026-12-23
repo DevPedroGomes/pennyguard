@@ -17,8 +17,10 @@ What pennyguard does when things go wrong, and what to set up around it.
   it to zero before raising `GuardUnavailable`; with `fail_open`, the later
   settle lands on the real cost whether or not the lost reservation went
   through.
-* **Redis Cluster** works: every key of a project carries the same hash tag,
-  `pg:{project}:...`, which a multi-key script requires.
+* **Redis Cluster** should work: every key of a project carries the same hash
+  tag, `pg:{project}:...`, which a multi-key script requires. The tests check
+  that the keys share a slot; they do not run against a real cluster. It also
+  means one project's counters all live on one shard.
 * **The server must allow `EVAL`.** A few managed offerings disable scripting;
   there every reservation is refused (or allowed, with `fail_open`) rather
   than checked non-atomically.
@@ -27,6 +29,27 @@ What pennyguard does when things go wrong, and what to set up around it.
 * **`project`** namespaces every key, so several apps can share one Redis.
 * **`MemoryStore` is per process.** Behind several workers each one gets the
   full budget; use it for tests, scripts and single-process apps.
+
+## Consistency limits
+
+The check and the charge are atomic on one Redis primary. The counters are
+only as durable as that Redis:
+
+* **Eviction resets budgets.** Counters carry a TTL, so under a `volatile-*`
+  or `allkeys-*` eviction policy Redis may drop them when memory runs out, and
+  a dropped counter reads as zero spent. Use `maxmemory-policy noeviction`, or
+  a Redis of its own, not one shared with a cache.
+* **Failover can lose charges.** Replication is asynchronous. If the primary
+  fails before a charge reaches the replica that takes over, that charge is
+  gone and the budget has that much room again. The same goes for a restart
+  without persistence.
+* **Windows follow the application's clock**, in UTC. Hosts with skewed clocks
+  can charge different windows around a boundary. Keep NTP running.
+* **A process that dies between reserve and settle leaves its estimate
+  charged** for the rest of the window. In a `"total"` budget it stays.
+
+For a limit that must survive all of these, set a spending cap in the
+provider's console as well.
 
 ## Provider failures and retries
 

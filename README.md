@@ -4,8 +4,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/DevPedroGomes/pennyguard/blob/main/LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
 
-**Hard dollar budgets for LLM calls, enforced atomically across every worker
-and replica of your app.**
+**Hard dollar budgets for LLM calls, checked and charged atomically for every
+worker and replica that shares one Redis.**
 
 *Formerly `agent-ops`: see [History](#history).*
 
@@ -73,9 +73,10 @@ newer.
 | Observability platforms (Langfuse, Phoenix and others) | Show what each call cost | Record the cost after the call; nothing stops the next one |
 | A counter in process memory | Simple | Each worker and replica has its own copy of the budget |
 
-pennyguard is the fourth row done properly: a library in your process, with
-the counters in Redis so that every process shares them, and the check and
-charge done atomically on the server.
+pennyguard keeps the simplicity of the fourth row, a library in your process,
+and moves the counters to Redis so that every process shares them and the check
+and charge happen atomically on the server. If you already run a gateway with
+budgets, you probably do not need it.
 
 ## How it works
 
@@ -112,7 +113,10 @@ included).
 The limit is enforced at reservation time. A call that costs more than its
 estimate is still recorded in full, in the window it was reserved in.
 `guard.estimate` prices a call at its worst case (the full `max_tokens`,
-every input token at the dearest rate), which bounds that overshoot.
+every input token at the dearest rate), which bounds that overshoot as long as
+the input token count you pass is not too low. The counters are as durable as
+your Redis: see
+[Consistency limits](https://github.com/DevPedroGomes/pennyguard/blob/main/docs/production.md#consistency-limits).
 
 ## Budgets
 
